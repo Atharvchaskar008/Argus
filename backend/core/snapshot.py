@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -13,7 +14,21 @@ SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_HOURS", "24")) * 3600
 _lock = threading.Lock()
 
 
+_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+def valid_session_id(session_id: str) -> bool:
+    return bool(session_id and _ID_RE.match(session_id))
+
+
 def _path(session_id: str):
+    """Resolve a session file, refusing anything that is not a plain id.
+
+    Defence in depth: the id reaches the filesystem, so it must never be able
+    to carry separators or traversal even if a caller forgets to validate.
+    """
+    if not valid_session_id(session_id):
+        raise ValueError(f"invalid session id: {session_id!r}")
     return OUTPUTS_DIR / f"{session_id}_live.json"
 
 
@@ -52,15 +67,25 @@ def _default_session(session_id: str) -> dict:
     }
 
 
-def init_session(session_id: str, repo_url: str, execution_mode: str) -> None:
+def init_session(
+    session_id: str,
+    repo_url: str,
+    execution_mode: str,
+    owner: str = "",
+    source_type: str = "github",
+) -> None:
     with _lock:
         s = _default_session(session_id)
         s["repo_url"] = repo_url
         s["execution_mode"] = execution_mode
+        s["owner"] = owner
+        s["source_type"] = source_type
         _write_file(session_id, s)
 
 
 def get_session(session_id: str) -> dict | None:
+    if not valid_session_id(session_id):
+        return None
     with _lock:
         path = _path(session_id)
         if path.exists():
@@ -135,7 +160,14 @@ def finalize_session(session_id: str, status: str) -> None:
 def _write_file(session_id: str, data: dict) -> None:
     path = _path(session_id)
     export = {k: v for k, v in data.items() if not str(k).startswith("_")}
-    path.write_text(json.dumps(export, indent=2), encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(export, indent=2), encoding="utf-8")
+    tmp.replace(path)  # atomic swap: a reader never sees a half-written file
+
+
+def public_view(data: dict) -> dict:
+    """Strip server-only fields before sending a session to a client."""
+    return {k: v for k, v in data.items() if k not in ("owner", "repo_path")}
 
 
 def list_sessions() -> list[dict]:
@@ -185,6 +217,8 @@ def get_session_summary(session_id: str) -> dict | None:
 
 
 def delete_session(session_id: str) -> bool:
+    if not valid_session_id(session_id):
+        return False
     with _lock:
         path = _path(session_id)
         if path.exists():

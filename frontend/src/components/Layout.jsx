@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Eye, Terminal, ArrowLeft, LogOut, ChevronDown, Lock, ExternalLink, X } from 'lucide-react';
 import { useRepo } from '../context/RepoContext';
 import { useAuth } from '../context/AuthContext';
@@ -13,7 +13,7 @@ function GitHubIcon({ size = 18, color = 'currentColor' }) {
 }
 
 export default function Layout({ children }) {
-  const { session, sessionState, isAnalyzing, resetSession } = useRepo();
+  const { session, sessionState, resetSession } = useRepo();
   const { user, isAuthenticated, login, logout, authError, clearAuthError } = useAuth();
   const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);

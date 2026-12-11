@@ -1,145 +1,132 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+/* eslint-disable react-refresh/only-export-components --
+   The provider and its hook belong together; splitting them across files to
+   satisfy a dev-only fast-refresh hint costs more than it returns. */
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { API_BASE } from '../lib/api';
 
 const AuthContext = createContext();
 
+/**
+ * Read the OAuth redirect payload once, at module load, so no effect has to
+ * call setState on mount. The backend no longer puts the access token in this
+ * URL -- it lives in the httpOnly session cookie -- so only the outcome flags
+ * are read here.
+ */
+const redirect = (() => {
+  if (typeof window === 'undefined') return { error: null, success: false };
+  const params = new URLSearchParams(window.location.search);
+  return {
+    error: params.get('auth_error'),
+    success: params.get('auth') === 'success',
+  };
+})();
+
+/** Fetch the signed-in user. Pure: returns data, never touches state. */
+async function requestUser() {
+  const res = await fetch(`${API_BASE}/auth/user`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.authenticated && data.user ? data.user : null;
+}
+
 export const AuthProvider = ({ children }) => {
-  const [token, setToken] = useState(() => localStorage.getItem('argus_github_token') || '');
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [repos, setRepos] = useState([]);
   const [isLoadingRepos, setIsLoadingRepos] = useState(false);
-  const [authError, setAuthError] = useState(null);
+  const [authError, setAuthError] = useState(redirect.error);
 
-  // Check URL query parameters for OAuth redirect payload
+  // Tidy the OAuth query string away. No state is set here.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const incomingToken = params.get('token');
-    const incomingAuth = params.get('auth');
-    const incomingError = params.get('auth_error');
-
-    if (incomingError) {
-      setAuthError(incomingError);
-      window.history.replaceState({}, document.title, window.location.pathname);
-    } else if (incomingAuth === 'success' && incomingToken) {
-      localStorage.setItem('argus_github_token', incomingToken);
-      setToken(incomingToken);
-      setAuthError(null);
+    if (redirect.error || redirect.success) {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, []);
 
-  // Fetch current user details whenever token changes
-  const checkAuth = useCallback(async () => {
+  // Resolve the session on mount. State is set after the await, not during the
+  // effect body, so this does not trigger a cascading render.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const current = await requestUser();
+        if (!cancelled) setUser(current);
+      } catch (err) {
+        console.error('Could not resolve the GitHub session:', err);
+        if (!cancelled) setUser(null);
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  /** Re-check the session on demand (event handler, not an effect). */
+  const refreshAuth = useCallback(async () => {
     setIsLoading(true);
-    const activeToken = localStorage.getItem('argus_github_token') || token;
-
     try {
-      const headers = { 'Content-Type': 'application/json' };
-      if (activeToken) {
-        headers['Authorization'] = `Bearer ${activeToken}`;
-      }
-
-      const res = await fetch(`${API_BASE}/auth/user`, {
-        headers,
-        credentials: 'include',
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        if (data.authenticated && data.user) {
-          setUser(data.user);
-          if (data.token && !activeToken) {
-            localStorage.setItem('argus_github_token', data.token);
-            setToken(data.token);
-          }
-        } else {
-          setUser(null);
-          if (activeToken) {
-            localStorage.removeItem('argus_github_token');
-            setToken('');
-          }
-        }
-      } else {
-        setUser(null);
-      }
-    } catch (err) {
-      console.error('Failed to check auth state:', err);
+      setUser(await requestUser());
+    } catch {
       setUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, [token]);
+  }, []);
 
-  useEffect(() => {
-    checkAuth();
-  }, [checkAuth]);
-
-  // Fetch user repositories (public & private)
   const fetchRepos = useCallback(async () => {
-    const activeToken = localStorage.getItem('argus_github_token') || token;
-    if (!activeToken) return [];
-
     setIsLoadingRepos(true);
     try {
+      // Authorised by the session cookie; the token is never held in JS.
       const res = await fetch(`${API_BASE}/auth/repos?per_page=100`, {
-        headers: {
-          'Authorization': `Bearer ${activeToken}`,
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
       });
-
-      if (res.ok) {
-        const data = await res.json();
-        const list = data.repos || [];
-        setRepos(list);
-        return list;
-      }
+      if (!res.ok) return [];
+      const data = await res.json();
+      const list = data.repos || [];
+      setRepos(list);
+      return list;
     } catch (err) {
-      console.error('Failed to fetch repositories:', err);
+      console.error('Could not fetch repositories:', err);
+      return [];
     } finally {
       setIsLoadingRepos(false);
     }
-    return [];
-  }, [token]);
+  }, []);
 
-  // Initiate GitHub OAuth flow
-  const login = () => {
+  const login = useCallback(() => {
     window.location.href = `${API_BASE}/auth/github/login`;
-  };
+  }, []);
 
-  // Sign out
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
-      await fetch(`${API_BASE}/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-      });
+      await fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' });
     } catch (err) {
-      console.error('Logout error:', err);
+      console.error('Logout failed:', err);
     }
-    localStorage.removeItem('argus_github_token');
-    setToken('');
     setUser(null);
     setRepos([]);
-  };
+  }, []);
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
 
   return (
     <AuthContext.Provider
       value={{
-        token,
         user,
-        isAuthenticated: !!user,
+        isAuthenticated: Boolean(user),
         isLoading,
         repos,
         isLoadingRepos,
         authError,
-        clearAuthError: () => setAuthError(null),
+        clearAuthError,
         login,
         logout,
         fetchRepos,
-        refreshAuth: checkAuth,
+        refreshAuth,
       }}
     >
       {children}

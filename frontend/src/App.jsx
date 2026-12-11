@@ -1,4 +1,3 @@
-import React from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { RepoProvider, useRepo } from './context/RepoContext';
 import Layout from './components/Layout';

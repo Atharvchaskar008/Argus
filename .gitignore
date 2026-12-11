@@ -23,3 +23,7 @@ frontend/node_modules/
 # Local-only launch notes (never commit)
 harness.md
 SUBMISSION.md
+
+# Local virtualenv and ingested workspaces
+.venv/
+data/uploads/

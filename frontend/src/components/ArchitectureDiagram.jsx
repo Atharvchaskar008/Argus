@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useRepo } from '../context/RepoContext';
 import Mermaid from './Mermaid';

@@ -1,5 +1,3 @@
-import React from 'react';
-import { motion } from 'framer-motion';
 import RepositoryOverview from './RepositoryOverview';
 import ArchitectureDiagram from './ArchitectureDiagram';
 import AskRepository from './AskRepository';

@@ -22,21 +22,25 @@ Paste a repository URL. Argus clones it, maps its dependencies, draws its archit
 
 ## Why Argus?
 
-Opening an unfamiliar codebase is slow. You have to find out how it's structured, which modules everything depends on, what breaks if you touch a file and whether it ships with known vulnerabilities. Argus answers those questions in a couple of minutes by combining **deterministic analysis** (AST parsing, graph algorithms, rule-based scanning, the OSV vulnerability database) with **LLM reasoning** where it adds value. It still works with no API keys at all.
+Opening an unfamiliar codebase is slow. You have to find out how it's structured, which modules everything depends on, what breaks if you touch a file and whether it ships with known vulnerabilities. Argus answers those questions in a couple of minutes by combining **deterministic analysis** (import parsing, graph algorithms, rule-based scanning, the OSV vulnerability database) with **LLM reasoning** where it adds value. It still works with no API keys at all.
+
+Point it at a GitHub URL, or upload a folder from your machine when the code is not on GitHub at all.
 
 ## Features
 
 | | What you get |
 |---|---|
-| 🕸️ **Dependency graph** | Python files are parsed with `ast` (imports, classes, functions) into a NetworkX graph with centrality metrics. JS/TS files are discovered and listed. |
-| 🏛️ **Architecture diagrams** | C4 *System Context*, *Container* and *Component* views plus request-flow diagrams, rendered with Mermaid. LLM-generated, with a heuristic fallback. |
-| 🛡️ **Security scanning** | 10 heuristic rules (hard-coded secrets, `eval`/`exec`, `shell=True`, SQL injection, unsafe `pickle`, `innerHTML` XSS, open redirects, debug mode…) plus CVE lookups in [OSV.dev](https://osv.dev) for dependencies in `requirements.txt` and `package.json`. |
-| 💥 **Blast-radius analysis** | See which modules are affected downstream when a file changes, and which nodes are most critical. |
+| 🕸️ **Dependency graph** | Six languages: Python via `ast`, and JavaScript, TypeScript, Go, Java, Rust and Ruby via import extraction. Specifiers are resolved to real files (relative paths, extension and `index` candidates, dotted modules, package paths), so edges are actual imports rather than name guesses. Third-party packages, stdlib usage and import cycles are reported separately. |
+| 🏛️ **Architecture diagrams** | C4-style *System Context*, *Container* and *Component* views plus request-flow diagrams, rendered with Mermaid. These are LLM-drawn from the file tree, dependency graph and config files &mdash; useful orientation, not a verified model &mdash; and fall back to a diagram derived from the parsed tree when no API key is set. |
+| 🛡️ **Security scanning** | 10 heuristic source rules (hard-coded secrets, `eval`/`exec`, `shell=True`, SQL injection, unsafe `pickle`, `innerHTML` XSS, open redirects, debug mode…). |
+| 🔎 **Dependency CVEs** | [OSV.dev](https://osv.dev) correlation across `package-lock.json`, `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod` and `Cargo.lock`, batched in one request. Severity is a real CVSS v3.x base score and each finding names the version that fixes it. If OSV cannot be reached the scan says so rather than reporting a clean result. |
+| 💥 **Blast-radius analysis** | Which files transitively import the one you are about to change, how deep that chain runs, and which files carry the most dependents. |
 | 📊 **Quality and maintainability** | Graded code-quality and maintainability reports with prioritised recommendations. |
 | 💬 **Ask the repository** | Chat about architecture, risks and "what should I fix first?", grounded in the analysis results (up to 20,000 characters of context). |
 | 🩹 **AI fix suggestions** | Remediation patches for findings, gated behind a human approval step (API). |
-| 📡 **Live agent activity** | Seven specialised agents report progress over Server-Sent Events. |
-| 🔐 **Private repositories** | Sign in with GitHub (OAuth) to pick and analyse your private repos. |
+| 📡 **Live progress** | Each stage reports to the browser over Server-Sent Events while it runs. |
+| 📁 **Upload a folder** | Drag in a project folder or a `.zip` and analyse it without GitHub. Dependencies, build output and binaries are filtered client-side; the server bounds total size, file count and compression ratio, and deletes the workspace when the run ends. |
+| 🔐 **Private repositories** | Sign in with GitHub (OAuth) to pick and analyse your private repos. Token-authenticated clones are never cached or shared between sessions. |
 | 🔌 **REST API** | Everything in the UI, plus repository comparison (`/compare`) and JSON report export (`/export`). See [docs/API_REFERENCE.md](docs/API_REFERENCE.md). |
 
 ## How it works
@@ -47,17 +51,14 @@ flowchart LR
     UI -->|"POST /analyze"| API["Flask API"]
     API -->|"SSE /stream"| UI
     API --> WF["LangGraph workflow"]
-    WF --> Clone["Shallow git clone"]
+    UI -->|"POST /analyze/upload"| API
+    WF --> Source["Shallow git clone<br/>or uploaded folder"]
     WF --> Agents
 
-    subgraph Agents["Agent swarm"]
-        Dep["DependencyAgent"]
-        Sec["SecurityAgent"]
-        Imp["ImpactAgent"]
-        Arch["ArchitectureAgent"]
-        Fix["FixAgent"]
-        Exp["ExplanationAgent"]
-        Mon["MonitorAgent"]
+    subgraph Agents["Sequential pipeline"]
+        direction LR
+        Dep["DependencyAgent"] --> Sec["SecurityAgent"] --> Imp["ImpactAgent"]
+        Imp --> Exp["ExplanationAgent"] --> Arch["ArchitectureAgent"] --> Fix["FixAgent"]
     end
 
     Sec -->|CVE lookups| OSV[("OSV.dev")]
@@ -68,14 +69,16 @@ flowchart LR
 | Agent | Responsibility | Main code |
 |---|---|---|
 | `DependencyAgent` | Walk the tree, parse imports, build the dependency graph | `backend/analyzers/parser.py`, `backend/core/graph_builder.py` |
-| `SecurityAgent` | Heuristic rules + OSV CVE lookups | `backend/analyzers/security_scanner.py`, `backend/github/tools.py` |
+| `SecurityAgent` | Heuristic rules + OSV CVE correlation | `backend/analyzers/security_scanner.py`, `backend/analyzers/dependencies.py` |
 | `ImpactAgent` | Blast radius and node centrality | `backend/core/graph_builder.py` |
-| `ArchitectureAgent` | C4 models and flow diagrams | `backend/analyzers/architecture.py` |
+| `ArchitectureAgent` | C4-style and flow diagrams | `backend/analyzers/architecture.py` |
 | `FixAgent` | Patch suggestions awaiting approval | `backend/llm/fixer.py` |
 | `ExplanationAgent` | Repository Q&A | `backend/orchestrator.py`, `backend/llm/client.py` |
 | `MonitorAgent` | Session state, logs, health | `backend/core/snapshot.py` |
 
-The agents run in a LangGraph state graph (`backend/agents/workflow.py`). The built React UI is served by the same Flask app, so a deployment is a single service.
+The stages run as nodes in a LangGraph state graph (`backend/agents/workflow.py`), in the fixed order above, with a checkpoint after `FixAgent` so a human can approve or reject patches before the run finalises. They are pipeline stages rather than independent agents negotiating with each other, and only `ExplanationAgent` and `ArchitectureAgent` call an LLM &mdash; everything else is deterministic. The built React UI is served by the same Flask app, so a deployment is a single service.
+
+Analyses run on a bounded worker pool; the API answers `503` rather than queueing without limit. Cloned repositories and uploaded folders are pruned on a timer, and private clones are deleted as soon as their run ends.
 
 ## Tech stack
 
@@ -83,7 +86,7 @@ The agents run in a LangGraph state graph (`backend/agents/workflow.py`). The bu
 |---|---|---|
 | **Backend** | Python 3.10+, Flask 3, flask-cors | REST API, Server-Sent Events, static UI hosting |
 | **Agents** | LangGraph, langchain-core | Stateful multi-agent analysis workflow |
-| **Analysis** | Python `ast`, NetworkX, GitPython | Parsing, dependency graph and centrality, shallow clones |
+| **Analysis** | Python `ast`, NetworkX, `git` | Parsing, dependency graph and centrality, shallow clones |
 | **Security data** | OSV.dev API | Known-vulnerability lookups for dependencies |
 | **LLM** | OpenAI Python SDK → OpenRouter | One key for 200+ models (Gemini, Claude, GPT, Llama, DeepSeek, Mistral, Qwen…) |
 | **Auth** | GitHub OAuth Apps | Sign-in and private-repository access |

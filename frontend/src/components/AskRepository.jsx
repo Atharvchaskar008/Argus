@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send, Sparkles, AlertCircle } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -45,7 +45,10 @@ export default function AskRepository() {
         setResponse(data.answer);
       }
     } catch (err) {
-      setError({ reason: "Failed to connect to backend", suggested_fix: "Check your network connection." });
+      setError({
+        reason: err?.message || 'Failed to reach the Argus API',
+        suggested_fix: 'Check your network connection and that the server is running.',
+      });
     }
 
     setIsQuerying(false);

@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Terminal, Cpu } from 'lucide-react';
 import { useRepo } from '../context/RepoContext';

@@ -1,11 +1,14 @@
-flask>=3.0
-flask-cors>=4.0
-requests>=2.31
-python-dotenv>=1.0
-gitpython>=3.1
-networkx>=3.0
-openai>=1.0
-langgraph>=0.1.0
-langchain-core>=0.2.0
-pytest>=8.0
-gunicorn>=23.0; sys_platform != "win32"
+# Runtime dependencies.
+#
+# Every bound has an upper limit. These were previously open-ended (`langgraph>=0.1.0`),
+# which let pip resolve across major versions: a fresh install silently moved from
+# LangGraph 0.x to 1.x, and a future 2.0 could break the build with no commit here.
+flask>=3.0,<4
+flask-cors>=6.0,<7
+requests>=2.31,<3
+python-dotenv>=1.0,<2
+networkx>=3.0,<4
+openai>=1.0,<4
+langgraph>=1.0,<2
+langchain-core>=1.0,<2
+gunicorn>=23.0,<24; sys_platform != "win32"
