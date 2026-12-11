@@ -17,10 +17,10 @@ from backend.config import AGENT_IDS, MAX_REPO_FILES
 from backend.core import snapshot
 from backend.analyzers.code_quality import analyze_code_quality
 from backend.github.api import fetch_contributors, fetch_full_github_intel
-from backend.core.graph_builder import build_dependency_graph, impact_analysis
+from backend.core.graph_builder import build_dependency_graph, impact_analysis, most_depended_on
 from backend.llm.fixer import generate_fix
 from backend.analyzers.maintainability import analyze_folder_structure, analyze_maintainability
-from backend.analyzers.parser import scan_repo
+from backend.analyzers.parser import language_breakdown, scan_repo
 from backend.analyzers.readme_analyzer import analyze_readme
 from backend.analyzers.architecture import generate_architecture_analysis
 from backend.core.recommendations import build_recommendations
@@ -37,6 +37,9 @@ log = logging.getLogger("argus.workflow")
 class AgentState(TypedDict):
     session_id: str
     repo_url: str
+    source_type: str          # "github" | "upload"
+    display_name: str
+    source_meta: Dict[str, Any]
     execution_mode: str
     repo_path: str
     files: List[Dict[str, Any]]
@@ -56,6 +59,10 @@ class AgentState(TypedDict):
     status: str
     graph_nodes: List[Dict[str, Any]]
     graph_edges: List[Dict[str, Any]]
+    externals: List[Dict[str, Any]]
+    cycles: List[List[str]]
+    graph_metrics: Dict[str, Any]
+    languages: Dict[str, int]
     github: Dict[str, Any]
     contributors: List[Dict[str, Any]]
     auth_token: str
@@ -149,51 +156,80 @@ def _ensure_summary_shape(
 # Node Implementations
 
 def dependency_agent_node(state: AgentState) -> AgentState:
+    """Acquire the source tree, parse it and build the dependency graph.
+
+    Two sources are supported. A GitHub URL is enriched with API metadata and
+    then cloned; an uploaded folder is already on disk, so the GitHub steps are
+    skipped entirely and no network call is made.
+    """
     session_id = state["session_id"]
-    repo_url = state["repo_url"]
+    source_type = state.get("source_type") or "github"
 
     _agent(state, "MonitorAgent", "RUNNING", "Orchestrating pipeline")
-    _agent(state, "DependencyAgent", "RUNNING", "Fetching GitHub metadata")
-    _log(state, "Fetching repository metadata from GitHub API", agent="DependencyAgent")
+    _agent(state, "DependencyAgent", "RUNNING", "Acquiring source")
 
-    token = state.get("auth_token")
+    github: Dict[str, Any] = {}
+    contributors: List[Dict[str, Any]] = []
 
-    # Fetch GitHub Metadata
-    github = fetch_full_github_intel(repo_url, token=token)
-    state["github"] = github
-    state["contributors"] = github.get("contributors", [])
-    
-    contributors = fetch_contributors(repo_url, token=token)
-    state["contributors"] = contributors
-    if contributors:
-        _log(state, f"Top contributor: {contributors[0]['login']} ({contributors[0]['contributions']} commits)", agent="DependencyAgent")
-    if github.get("error"):
-        _log(state, f"GitHub API warning: {github['error']}", "warn", "DependencyAgent")
-    else:
+    if source_type == "upload":
+        repo_path = state.get("repo_path") or ""
+        if not repo_path:
+            _log(state, "Upload workspace is missing", "error", "DependencyAgent")
+            state["status"] = "failed"
+            state["error"] = "Upload workspace is missing"
+            return state
+        meta = state.get("source_meta") or {}
+        github = {
+            "full_name": state.get("display_name") or "Uploaded folder",
+            "description": "Local folder uploaded for analysis",
+            "source": "upload",
+            "file_count": meta.get("files"),
+            "bytes": meta.get("bytes"),
+        }
+        state["github"] = github
         _log(
             state,
-            f"Repository {github.get('full_name')} - {github.get('stars', 0)} stars, {github.get('forks', 0)} forks",
+            f"Analysing uploaded folder: {meta.get('files', '?')} files "
+            f"({round((meta.get('bytes') or 0) / 1024)} KB)",
             agent="DependencyAgent",
         )
+    else:
+        repo_url = state["repo_url"]
+        token = state.get("auth_token")
+        _log(state, "Fetching repository metadata from GitHub API", agent="DependencyAgent")
 
-    # Repository Cloner
-    snapshot.set_lifecycle(session_id, "cloning", 18)
-    state["progress"] = 18
-    _log(state, "Cloning repository...", agent="DependencyAgent")
-    clone = clone_repo(repo_url, token=token)
-    if not clone["success"]:
-        _agent(state, "DependencyAgent", "FAILED", "Clone failed")
-        _log(state, f"Clone failed: {clone.get('error', 'unknown')}", "error", "DependencyAgent")
-        state["status"] = "failed"
-        state["error"] = f"Clone failed: {clone.get('error', 'unknown')}"
-        _push_snapshot(state, {"github": github, "contributors": contributors})
-        return state
+        github = fetch_full_github_intel(repo_url, token=token)
+        state["github"] = github
+        contributors = fetch_contributors(repo_url, token=token) or []
+        state["contributors"] = contributors
+        if contributors:
+            top = contributors[0]
+            _log(state, f"Top contributor: {top['login']} ({top['contributions']} commits)",
+                 agent="DependencyAgent")
+        if github.get("error"):
+            _log(state, f"GitHub API warning: {github['error']}", "warn", "DependencyAgent")
+        else:
+            _log(state, f"Repository {github.get('full_name')} - "
+                        f"{github.get('stars', 0)} stars, {github.get('forks', 0)} forks",
+                 agent="DependencyAgent")
 
-    repo_path = clone["path"]
-    state["repo_path"] = repo_path
-    _log(state, f"Repository cloned{' (cache hit)' if clone.get('cached') else ''}", agent="DependencyAgent")
+        snapshot.set_lifecycle(session_id, "cloning", 18)
+        state["progress"] = 18
+        _log(state, "Cloning repository...", agent="DependencyAgent")
+        clone = clone_repo(repo_url, token=token)
+        if not clone["success"]:
+            _agent(state, "DependencyAgent", "FAILED", "Clone failed")
+            _log(state, f"Clone failed: {clone.get('error', 'unknown')}", "error", "DependencyAgent")
+            state["status"] = "failed"
+            state["error"] = f"Clone failed: {clone.get('error', 'unknown')}"
+            _push_snapshot(state, {"github": github, "contributors": contributors})
+            return state
+        repo_path = clone["path"]
+        state["repo_path"] = repo_path
+        state["source_meta"] = {**(state.get("source_meta") or {}), "ephemeral": clone.get("ephemeral", False)}
+        _log(state, f"Repository ready{' (cache hit)' if clone.get('cached') else ''}",
+             agent="DependencyAgent")
 
-    # Check repository size
     size_ok, size_msg = check_repo_size(repo_path, MAX_REPO_FILES)
     if not size_ok:
         _log(state, size_msg, "error", "DependencyAgent")
@@ -206,80 +242,65 @@ def dependency_agent_node(state: AgentState) -> AgentState:
     state["progress"] = 30
     structure = analyze_folder_structure(repo_path)
     state["structure"] = structure
-    _log(
-        state,
-        f"Layout: {structure.get('layout_pattern')} - {len(structure.get('top_level_directories', []))} top-level dirs",
-        agent="DependencyAgent",
-    )
+    _log(state, f"Layout: {structure.get('layout_pattern')} - "
+                f"{len(structure.get('top_level_directories', []))} top-level dirs",
+         agent="DependencyAgent")
 
-    _agent(state, "DependencyAgent", "THINKING", "Parsing modules")
-    files = scan_repo(repo_path)
+    _agent(state, "DependencyAgent", "THINKING", "Parsing source files")
+    files = scan_repo(repo_path, max_files=MAX_REPO_FILES)
     state["files"] = files
-    _log(state, f"Discovered {len(files)} Python modules", agent="DependencyAgent")
 
-    # Build dependency graph
+    languages = language_breakdown(files)
+    state["languages"] = languages
+    if not files:
+        _log(state, "No files in a supported language were found", "warn", "DependencyAgent")
+    else:
+        spread = ", ".join(f"{lang} {count}" for lang, count in list(languages.items())[:4])
+        _log(state, f"Parsed {len(files)} source files ({spread})", agent="DependencyAgent")
+
     graph_data = build_dependency_graph(files, repo_path)
-    
-    # Format graph nodes and edges for spatial graph visualizer
-    nodes = []
-    edges = []
-    
-    # 1. Add RepoNode
-    nodes.append({
+    metrics = graph_data["metrics"]
+
+    nodes: List[Dict[str, Any]] = [{
         "id": "repo_node",
         "kind": "RepoNode",
-        "repo_url": repo_url,
-        "repo_name": github.get("full_name", repo_url),
+        "repo_url": state.get("repo_url") or "",
+        "repo_name": github.get("full_name") or state.get("display_name") or "Project",
         "status": "analyzing",
         "risk_level": "unknown",
         "summary": "",
-    })
-    
-    # 2. Add FileNodes
-    for f in files[:80]:
-        nodes.append({
-            "id": f["path"],
-            "kind": "FileNode",
-            "path": f["path"],
-            "imports": f.get("imports", []),
-            "vulnerabilities": [],
-            "risk_score": 0.0,
-        })
-        # Link FileNode to RepoNode
-        edges.append({
-            "kind": "discovered_by",
-            "source": f["path"],
-            "target": "repo_node",
-            "agent": "DependencyAgent",
-        })
+    }]
+    for node in graph_data["nodes"]:
+        nodes.append({**node, "kind": "FileNode"})
 
-    # Add other nodes/edges from built graph_data
-    for n in graph_data.get("nodes", []):
-        if n["id"] not in [node["id"] for node in nodes]:
-            nodes.append({
-                "id": n["id"],
-                "kind": "ModuleNode",
-                **n
-            })
-    for e in graph_data.get("edges", []):
-        edges.append({
-            "kind": e.get("type", "imports_edge"),
-            "source": e["source"],
-            "target": e["target"],
-            **e
-        })
+    edges: List[Dict[str, Any]] = [
+        {**edge, "kind": edge.get("type", "imports_edge"), "agent": "DependencyAgent"}
+        for edge in graph_data["edges"]
+    ]
 
     state["graph_nodes"] = nodes
     state["graph_edges"] = edges
+    state["externals"] = graph_data["externals"]
+    state["cycles"] = graph_data["cycles"]
+    state["graph_metrics"] = metrics
     state["progress"] = 45
-    
+
+    _log(state, f"Dependency graph: {metrics['node_count']} files, "
+                f"{metrics['edge_count']} internal imports, "
+                f"{metrics['external_count']} external packages", agent="DependencyAgent")
+    if metrics.get("cycle_count"):
+        _log(state, f"Found {metrics['cycle_count']} import cycle(s)", "warn", "DependencyAgent")
+
     _agent(state, "DependencyAgent", "COMPLETED", "Dependency graph ready")
     _push_snapshot(state, {
         "github": github,
         "contributors": contributors,
         "structure": structure,
+        "externals": state["externals"],
+        "cycles": state["cycles"],
+        "graph_metrics": metrics,
+        "languages": languages,
     })
-
     return state
 
 
@@ -313,10 +334,25 @@ def security_agent_node(state: AgentState) -> AgentState:
     else:
         _log(state, "CVE scan: no known vulnerabilities in dependencies", agent="SecurityAgent")
 
-    # Map findings into graph nodes
-    nodes = list(state["graph_nodes"])
+    # Annotate risk onto the file nodes. The graph is built before the scan
+    # runs, so without this every node keeps risk_score 0 and the UI cannot
+    # colour anything.
+    severity_risk = {"critical": 1.0, "high": 1.0, "medium": 0.6, "low": 0.3}
+    risk_by_file: Dict[str, float] = {}
+    for finding in findings:
+        path = finding.get("file") or ""
+        if path:
+            score = severity_risk.get((finding.get("severity") or "").lower(), 0.4)
+            risk_by_file[path] = max(risk_by_file.get(path, 0.0), score)
+
+    nodes = []
+    for node in state["graph_nodes"]:
+        risk = risk_by_file.get(node.get("id"))
+        if risk is not None:
+            node = {**node, "risk_score": risk, "has_issue": True}
+        nodes.append(node)
     edges = list(state["graph_edges"])
-    
+
     for idx, finding in enumerate(findings):
         vuln_id = f"vuln_{idx}"
         nodes.append({
@@ -359,35 +395,43 @@ def impact_agent_node(state: AgentState) -> AgentState:
     # Reconstruct NetworkX graph for analysis
     import networkx as nx
     nx_graph = nx.DiGraph()
-    for node in state["graph_nodes"]:
-        nx_graph.add_node(node["id"], kind=node["kind"])
+    # Only real files take part in impact analysis; RepoNode, VulnerabilityNode
+    # and ApprovalNode are presentation nodes and would distort the blast radius.
+    file_ids = {n["id"] for n in state["graph_nodes"] if n.get("kind") == "FileNode"}
+    for node_id in file_ids:
+        nx_graph.add_node(node_id)
     for edge in state["graph_edges"]:
-        nx_graph.add_edge(edge["source"], edge["target"], kind=edge["kind"])
+        if edge.get("kind") == "imports_edge" and edge["source"] in file_ids and edge["target"] in file_ids:
+            nx_graph.add_edge(edge["source"], edge["target"])
 
-    # Determine target module for blast radius
-    target = None
-    for f in state["files"]:
-        if "auth" in f["path"].lower():
-            target = f["path"].replace(".py", "").replace("/", ".")
-            break
+    # The interesting target is the file most other files depend on: changing it
+    # carries the most risk. Previously this looked for any path containing
+    # "auth", which was arbitrary and usually matched nothing.
+    ranked = most_depended_on(nx_graph, limit=5)
+    hotspots = [r for r in ranked if r["path"] != "repo_node"]
+    target = hotspots[0]["path"] if hotspots else ""
 
     if not target and nx_graph.nodes:
-        # Pick node with highest out-degree (most dependencies / most depended upon)
-        degrees = dict(nx_graph.degree())
-        if degrees:
-            target = max(degrees, key=degrees.get)
+        target = max(dict(nx_graph.degree()), key=dict(nx_graph.degree()).get)
 
-    if not target:
-        target = "core"
-
-    impact = impact_analysis(nx_graph, target) if nx_graph.nodes else {}
+    impact = impact_analysis(nx_graph, target) if target else {}
+    if impact:
+        impact["hotspots"] = hotspots
     state["impact"] = impact
-    if impact.get("human_readable"):
+
+    if impact.get("blast_radius"):
         _log(
             state,
-            f"Blast radius for {target}: {', '.join(impact['human_readable'][:5])}",
+            f"Changing {target} would affect {impact['blast_radius']} file(s), "
+            f"{len(impact.get('direct', []))} directly",
             agent="ImpactAgent",
         )
+    elif target:
+        _log(state, f"No files depend on {target}; blast radius is zero",
+             agent="ImpactAgent")
+    else:
+        _log(state, "Dependency graph is empty; skipping impact analysis",
+             "warn", "ImpactAgent")
 
     state["progress"] = 68
     _agent(state, "ImpactAgent", "COMPLETED", "Impact map ready")

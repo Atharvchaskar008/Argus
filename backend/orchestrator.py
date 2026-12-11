@@ -8,6 +8,7 @@ Delegates heavy lifting to stateless utils; persists state via snapshot.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 import threading
 
@@ -23,21 +24,46 @@ from backend.analyzers.maintainability import analyze_folder_structure, analyze_
 from backend.analyzers.parser import scan_repo
 from backend.analyzers.readme_analyzer import analyze_readme
 from backend.core.recommendations import build_recommendations
-from backend.github.repo_cloner import clone_repo
+from backend.github.repo_cloner import clone_repo, discard_clone
 from backend.github.repo_validate import check_repo_size, validate_github_url
 from backend.analyzers.security_scanner import scan_repository
+from backend.core.uploads import discard_workspace
 from backend.agents.workflow import app as workflow_app
 
+log = logging.getLogger("argus.orchestrator")
 
-def run_analysis(session_id: str, repo_url: str, execution_mode: str = "autonomous", auth_token: str | None = None) -> None:
-    """Full analysis pipeline with lifecycle statuses, powered by LangGraph."""
+
+def run_analysis(
+    session_id: str,
+    repo_url: str = "",
+    execution_mode: str = "autonomous",
+    auth_token: str | None = None,
+    *,
+    source_type: str = "github",
+    repo_path: str = "",
+    display_name: str = "",
+    source_meta: dict | None = None,
+) -> None:
+    """Run the full analysis pipeline for one session.
+
+    ``source_type`` is ``"github"`` (clone ``repo_url``) or ``"upload"``
+    (analyse the already-extracted tree at ``repo_path``). Ephemeral
+    workspaces are removed in the ``finally`` block either way, so a failed
+    run cannot leak a private clone or an uploaded folder onto disk.
+    """
+    source_meta = dict(source_meta or {})
     try:
-        ok, err, normalized = validate_github_url(repo_url)
-        if not ok:
-            snapshot.emit_log(session_id, err, "error", "MonitorAgent")
+        if source_type == "github":
+            ok, err, normalized = validate_github_url(repo_url)
+            if not ok:
+                snapshot.emit_log(session_id, err, "error", "MonitorAgent")
+                snapshot.finalize_session(session_id, "failed")
+                return
+            repo_url = normalized or repo_url
+        elif not repo_path:
+            snapshot.emit_log(session_id, "No uploaded source to analyse", "error", "MonitorAgent")
             snapshot.finalize_session(session_id, "failed")
             return
-        repo_url = normalized or repo_url
 
         # Initial Agent States setup in snapshot
         for name in AGENT_IDS:
@@ -50,8 +76,15 @@ def run_analysis(session_id: str, repo_url: str, execution_mode: str = "autonomo
         initial_state = {
             "session_id": session_id,
             "repo_url": repo_url,
+            "source_type": source_type,
+            "display_name": display_name or repo_url,
+            "source_meta": source_meta,
             "execution_mode": execution_mode,
-            "repo_path": "",
+            "repo_path": repo_path,
+            "externals": [],
+            "cycles": [],
+            "graph_metrics": {},
+            "languages": {},
             "files": [],
             "findings": [],
             "cve_findings": [],
@@ -88,9 +121,31 @@ def run_analysis(session_id: str, repo_url: str, execution_mode: str = "autonomo
 
     except Exception as exc:
         import traceback
-        snapshot.emit_log(session_id, f"Fatal orchestration error: {exc}", "error", "MonitorAgent")
+        log.exception("Orchestration failed for session %s", session_id)
+        snapshot.emit_log(session_id, f"Analysis failed: {exc}", "error", "MonitorAgent")
         snapshot.emit_log(session_id, traceback.format_exc()[-500:], "error", "MonitorAgent")
         snapshot.finalize_session(session_id, "failed")
+    finally:
+        _release_workspace(session_id, source_type, source_meta)
+
+
+def _release_workspace(session_id: str, source_type: str, source_meta: dict) -> None:
+    """Delete an uploaded folder or a private clone once analysis is done."""
+    try:
+        if source_type == "upload":
+            slug = source_meta.get("slug")
+            if slug and discard_workspace(slug):
+                log.info("Removed upload workspace for session %s", session_id)
+            return
+
+        state = snapshot.get_session(session_id) or {}
+        meta = state.get("source_meta") or source_meta
+        if meta.get("ephemeral"):
+            path = state.get("repo_path") or source_meta.get("repo_path") or ""
+            if path and discard_clone(path):
+                log.info("Removed private clone for session %s", session_id)
+    except Exception:  # pragma: no cover - cleanup must never mask the result
+        log.warning("Workspace cleanup failed for session %s", session_id, exc_info=True)
 
 
 def answer_query(session_id: str, query: str, model: str | None = None) -> str:
