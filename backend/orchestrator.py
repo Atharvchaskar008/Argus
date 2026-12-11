@@ -88,6 +88,7 @@ def run_analysis(
             "files": [],
             "findings": [],
             "cve_findings": [],
+            "cve_report": {},
             "impact": {},
             "summary": {},
             "readme": {},

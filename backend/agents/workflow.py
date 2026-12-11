@@ -27,7 +27,7 @@ from backend.core.recommendations import build_recommendations
 from backend.github.repo_cloner import clone_repo
 from backend.github.repo_validate import check_repo_size, validate_github_url
 from backend.analyzers.security_scanner import scan_repository
-from backend.github.tools import scan_dependencies_for_cves
+from backend.analyzers.dependencies import scan_dependencies
 from backend.analyzers.summarizer import _detect_stack, heuristic_summary
 from backend.llm.client import generate as llm_generate
 
@@ -45,6 +45,7 @@ class AgentState(TypedDict):
     files: List[Dict[str, Any]]
     findings: List[Dict[str, Any]]
     cve_findings: List[Dict[str, Any]]
+    cve_report: Dict[str, Any]
     impact: Dict[str, Any]
     summary: Dict[str, Any]
     readme: Dict[str, Any]
@@ -325,14 +326,35 @@ def security_agent_node(state: AgentState) -> AgentState:
             "SecurityAgent",
         )
 
-    # Run CVE Scan via OSV.dev
-    _log(state, "Scanning dependencies for known CVEs (OSV.dev)...", agent="SecurityAgent")
-    cve_findings = scan_dependencies_for_cves(repo_path)
+    # Dependency CVEs via OSV.dev
+    _log(state, "Correlating dependencies against OSV.dev...", agent="SecurityAgent")
+    cve_report = scan_dependencies(repo_path)
+    cve_findings = cve_report["findings"]
     state["cve_findings"] = cve_findings
-    if cve_findings:
-        _log(state, f"CVE scan: {len(cve_findings)} vulnerable packages found", "warn", "SecurityAgent")
+    state["cve_report"] = {k: v for k, v in cve_report.items() if k != "findings"}
+
+    if not cve_report["scanned"]:
+        _log(state, "No dependency manifests found to scan", agent="SecurityAgent")
+    elif cve_findings:
+        worst = cve_findings[0]
+        _log(
+            state,
+            f"{len(cve_findings)} of {cve_report['scanned']} dependencies have advisories; "
+            f"worst is {worst['name']} {worst['version']} ({worst['severity']})",
+            "warn",
+            "SecurityAgent",
+        )
     else:
-        _log(state, "CVE scan: no known vulnerabilities in dependencies", agent="SecurityAgent")
+        _log(state, f"No known advisories across {cve_report['scanned']} dependencies",
+             agent="SecurityAgent")
+
+    if not cve_report["complete"]:
+        _log(state, "OSV was unreachable for part of this scan, so the dependency "
+                    "result is incomplete rather than clean", "warn", "SecurityAgent")
+    if cve_report.get("unpinned"):
+        _log(state, f"{cve_report['unpinned']} dependencies are unpinned, so their "
+                    f"advisories cannot be matched to an exact version",
+             agent="SecurityAgent")
 
     # Annotate risk onto the file nodes. The graph is built before the scan
     # runs, so without this every node keeps risk_score 0 and the UI cannot
@@ -380,6 +402,7 @@ def security_agent_node(state: AgentState) -> AgentState:
     _push_snapshot(state, {
         "findings": findings,
         "cve_findings": cve_findings,
+        "cve_report": state["cve_report"],
     })
 
     return state
