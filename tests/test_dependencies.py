@@ -263,3 +263,30 @@ def test_scan_on_project_without_manifests(tmp_path):
         "findings": [], "scanned": 0, "complete": True,
         "ecosystems": {}, "unpinned": 0, "vulnerable": 0,
     }
+
+
+@pytest.mark.parametrize("value,ok", [
+    ("4.17.21", True),
+    ("2.32.4", True),
+    ("1.0", True),
+    ("v3.1.3", True),
+    ("c45d7c49ea75133e52ab22a8e9e13173938e36ff", False),  # git commit SHA
+    ("74ea7cf7a6a27a4eeb2ae24e162bcc942a6706d5", False),
+    ("abcdef0", False),
+    ("", False),
+    ("latest", False),
+])
+def test_fixed_in_filters_commit_hashes(value, ok):
+    assert deps._looks_like_version(value) is ok
+
+
+def test_fixed_versions_drops_shas():
+    vuln = {"affected": [{
+        "package": {"name": "requests", "ecosystem": "PyPI"},
+        "ranges": [{"events": [
+            {"introduced": "0"},
+            {"fixed": "2.32.4"},
+            {"fixed": "c45d7c49ea75133e52ab22a8e9e13173938e36ff"},
+        ]}],
+    }]}
+    assert deps._fixed_versions(vuln, "requests") == ["2.32.4"]

@@ -647,6 +647,7 @@ def stream(session_id):
 
     def generate():
         last_logs = start_from_log
+        last_state = None
         idle = 0
         max_idle = 1200
 
@@ -666,7 +667,14 @@ def stream(session_id):
                     last_logs = len(logs)
                     idle = 0
 
-                yield f"data: {json.dumps({'type': 'state', 'data': _public_state(session)})}\n\n"
+                # The state frame carries the whole graph, findings and
+                # summary. Re-sending it twice a second regardless of change
+                # cost megabytes per analysis, so only emit on a real change.
+                state_frame = json.dumps({"type": "state", "data": _public_state(session)})
+                if state_frame != last_state:
+                    last_state = state_frame
+                    idle = 0
+                    yield f"data: {state_frame}\n\n"
 
                 if session.get("status") in ("completed", "failed"):
                     yield f"data: {json.dumps({'type': 'done', 'data': {'status': session['status']}})}\n\n"

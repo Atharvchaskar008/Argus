@@ -147,6 +147,22 @@ def _vuln_severity(vuln: dict) -> tuple[str, float | None]:
     return "unknown", None
 
 
+_COMMIT_SHA = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
+
+
+def _looks_like_version(value: str) -> bool:
+    """Filter out the git commit SHAs OSV lists for some ecosystems.
+
+    A "fixed" event can carry a commit hash rather than a release, which is
+    useless advice for someone pinning a dependency.
+    """
+    if not value or len(value) > 40:
+        return False
+    if _COMMIT_SHA.match(value) and not any(ch == "." for ch in value):
+        return False
+    return any(ch.isdigit() for ch in value)
+
+
 def _fixed_versions(vuln: dict, package: str) -> list[str]:
     fixed: list[str] = []
     for affected in vuln.get("affected") or []:
@@ -159,7 +175,7 @@ def _fixed_versions(vuln: dict, package: str) -> list[str]:
                     fixed.append(event["fixed"])
     seen: list[str] = []
     for version in fixed:
-        if version not in seen:
+        if version not in seen and _looks_like_version(version):
             seen.append(version)
     return seen[:3]
 
