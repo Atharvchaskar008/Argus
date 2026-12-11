@@ -1,0 +1,4 @@
+# Development and CI dependencies.
+-r requirements.txt
+pytest>=9.0,<10
+pytest-cov>=7.0,<8

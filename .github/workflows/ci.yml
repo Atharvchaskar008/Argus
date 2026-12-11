@@ -19,15 +19,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12"]
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -m pytest tests/ -q
+      - run: pip install -r requirements-dev.txt
+      # No test touches the network, so CI stays fast and deterministic.
+      - name: Tests with coverage
+        run: >-
+          python -m pytest tests/ -q
+          --cov=backend --cov-report=term-missing --cov-fail-under=40
 
   frontend:
     name: Frontend build & lint
@@ -44,10 +48,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-      - name: Lint
-        # Non-blocking until the pre-existing ESLint errors are fixed.
-        continue-on-error: true
-        run: npx eslint .
+      # Blocking: the 24 pre-existing ESLint errors are fixed, so a new one
+      # must fail the build rather than be reported and ignored.
+      - run: npx eslint .
 
   docker:
     name: Docker image builds
@@ -59,6 +62,20 @@ jobs:
         with:
           context: .
           push: false
+          load: true
           tags: argus:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Container serves the UI and answers /health
+        run: |
+          docker run -d --name argus -p 8000:8000 argus:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/health > /dev/null; then
+              echo "health ok"; break
+            fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8000/health | tee /dev/stderr | grep -q '"status": *"ok"'
+          curl -fsS http://localhost:8000/ | grep -qi '<div id="root">'
+          docker logs argus
+          docker rm -f argus

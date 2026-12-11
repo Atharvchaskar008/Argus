@@ -27,12 +27,14 @@ def _env_int(name: str, default: str) -> int:
         return int(default)
 
 
-REPOS_DIR = BASE_DIR / "data" / "repos"
-OUTPUTS_DIR = BASE_DIR / "data" / "outputs"
-UPLOADS_DIR = BASE_DIR / "data" / "uploads"
-REPOS_DIR.mkdir(parents=True, exist_ok=True)
-OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+# DATA_DIR lets a host mount a volume (Railway, Fly, Render disks) so sessions
+# and clones survive a restart. Defaults to ./data inside the image.
+DATA_DIR = Path(os.getenv("DATA_DIR") or (BASE_DIR / "data"))
+REPOS_DIR = DATA_DIR / "repos"
+OUTPUTS_DIR = DATA_DIR / "outputs"
+UPLOADS_DIR = DATA_DIR / "uploads"
+for _directory in (REPOS_DIR, OUTPUTS_DIR, UPLOADS_DIR):
+    _directory.mkdir(parents=True, exist_ok=True)
 
 PORT = _env_int("PORT", "8000")
 DEFAULT_EXECUTION_MODE = os.getenv("EXECUTION_MODE", "autonomous")
@@ -49,8 +51,26 @@ OPENROUTER_TIMEOUT_SEC = _env_int("OPENROUTER_TIMEOUT_SEC", "60")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN") or os.getenv("GITHUB_API_KEY", "")
 GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "")
 GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "")
-# Render injects RENDER_EXTERNAL_URL; there the UI is served by this same app.
-FRONTEND_URL = os.getenv("FRONTEND_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:5173"
+def _platform_url() -> str:
+    """Public URL of this service, as the host advertises it.
+
+    Render supplies a full URL; Railway supplies a bare domain, so it needs a
+    scheme. OAuth redirects back here, so getting this wrong breaks sign-in.
+    """
+    if (explicit := os.getenv("FRONTEND_URL")):
+        return explicit
+    if (render := os.getenv("RENDER_EXTERNAL_URL")):
+        return render
+    for name in ("RAILWAY_PUBLIC_DOMAIN", "RAILWAY_STATIC_URL", "FLY_APP_NAME"):
+        if (value := os.getenv(name)):
+            if value.startswith(("http://", "https://")):
+                return value
+            host = f"{value}.fly.dev" if name == "FLY_APP_NAME" else value
+            return f"https://{host}"
+    return "http://localhost:5173"
+
+
+FRONTEND_URL = _platform_url()
 # Without an explicit key, sign sessions with a per-process random key instead of a public default.
 SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 

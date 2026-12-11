@@ -111,11 +111,16 @@ def _parse_python(source: str) -> tuple[list[str], list[str]]:
         if isinstance(node, ast.Import):
             imports.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
+            # `from . import x` -> ".x"; `from .mod import x` -> ".mod.x";
+            # `from ..pkg import x` -> "..pkg.x". Joining with an extra dot
+            # here produced "..x" for the first form and broke resolution.
+            dots = "." * (node.level or 0)
             module = node.module or ""
-            if node.level:  # relative import: "." * level + module
-                module = "." * node.level + module
             for alias in node.names:
-                imports.append(f"{module}.{alias.name}" if module else alias.name)
+                if module:
+                    imports.append(f"{dots}{module}.{alias.name}")
+                else:
+                    imports.append(f"{dots}{alias.name}" if dots else alias.name)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             functions.append(node.name)
     return imports, functions

@@ -134,16 +134,26 @@ def _resolve_python(spec: str, source_path: str, index: _Index) -> str | None:
         base = PurePosixPath(source_path).parent
         for _ in range(level - 1):
             base = base.parent
-        candidate = str(base)
-        if remainder:
-            candidate = _norm_relative(candidate, remainder.replace(".", "/"))
-        candidate = candidate.strip("/")
-        if not candidate or candidate == ".":
-            return None
-        for suffix in (".py", "/__init__.py", ".pyi"):
-            if (hit := index.file(candidate + suffix)):
-                return hit
-        return index.resolve_noext(candidate)
+        base_dir = str(base).strip("/")
+        if base_dir == ".":
+            base_dir = ""
+
+        # `from .c import other` may name module .c (with symbol `other`) or
+        # module .c.other, so try the longest path first and then drop
+        # trailing components.
+        segments = [part for part in remainder.split(".") if part]
+        while True:
+            candidate = _norm_relative(base_dir, "/".join(segments)) if segments else base_dir
+            candidate = candidate.strip("/")
+            if candidate and candidate != ".":
+                for suffix in (".py", "/__init__.py", ".pyi"):
+                    if (hit := index.file(candidate + suffix)):
+                        return hit
+                if (hit := index.resolve_noext(candidate)):
+                    return hit
+            if not segments:
+                return None
+            segments.pop()
 
     # Absolute dotted path. `from a.b import c` may name a module or a symbol,
     # so try the full path first, then drop trailing components.

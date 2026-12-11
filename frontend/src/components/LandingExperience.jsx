@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, Globe, Star, Search, RefreshCw, FolderGit2 } from 'lucide-react';
+import { Lock, Globe, Star, Search, RefreshCw, FolderGit2, FolderUp, Link2 } from 'lucide-react';
 import { useRepo } from '../context/RepoContext';
 import { useAuth } from '../context/AuthContext';
+import UploadPanel from './UploadPanel';
 
 function GitHubIcon({ size = 16, color = 'currentColor' }) {
   return (
@@ -16,8 +17,8 @@ export default function LandingExperience() {
   const [url, setUrl] = useState('');
   const [inputTab, setInputTab] = useState('custom'); // 'custom' | 'picker'
   const [repoSearch, setRepoSearch] = useState('');
-  const { startAnalysis, isAnalyzing } = useRepo();
-  const { user, isAuthenticated, repos, isLoadingRepos, fetchRepos, login } = useAuth();
+  const { startAnalysis, isAnalyzing, error } = useRepo();
+  const { isAuthenticated, repos, isLoadingRepos, fetchRepos, login } = useAuth();
 
   useEffect(() => {
     if (isAuthenticated && repos.length === 0) {
@@ -54,52 +55,53 @@ export default function LandingExperience() {
           Understand Any Repository
         </h1>
         <p style={{ color: '#404040', marginBottom: '3rem', fontSize: '18px', fontWeight: 400, lineHeight: 1.5 }}>
-          Autonomous security intelligence, architecture reverse-engineering, and AST dependency graphs.
+          Dependency graphs across six languages, version-accurate CVE scanning,
+          architecture diagrams and blast-radius analysis &mdash; from a GitHub URL or a folder on your machine.
         </p>
 
-        {isAuthenticated ? (
-          <div style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'center', gap: '1rem' }}>
-            <button
-              onClick={() => setInputTab('custom')}
-              style={{
-                padding: '0.6rem 1.25rem',
-                fontSize: '14px',
-                fontWeight: 600,
-                border: '1px solid #000000',
-                backgroundColor: inputTab === 'custom' ? '#000000' : '#FFFFFF',
-                color: inputTab === 'custom' ? '#FFFFFF' : '#000000',
-                cursor: 'pointer',
-                borderRadius: '4px',
-                transition: 'all 0.2s',
-              }}
-            >
-              Enter Repository URL
-            </button>
-            <button
+        <div style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <ModeButton
+            active={inputTab === 'custom'}
+            onClick={() => setInputTab('custom')}
+            icon={<Link2 size={15} />}
+            label="Repository URL"
+          />
+          <ModeButton
+            active={inputTab === 'upload'}
+            onClick={() => setInputTab('upload')}
+            icon={<FolderUp size={15} />}
+            label="Upload a folder"
+          />
+          {isAuthenticated && (
+            <ModeButton
+              active={inputTab === 'picker'}
               onClick={() => {
                 setInputTab('picker');
                 if (repos.length === 0) fetchRepos();
               }}
-              style={{
-                padding: '0.6rem 1.25rem',
-                fontSize: '14px',
-                fontWeight: 600,
-                border: '1px solid #000000',
-                backgroundColor: inputTab === 'picker' ? '#000000' : '#FFFFFF',
-                color: inputTab === 'picker' ? '#FFFFFF' : '#000000',
-                cursor: 'pointer',
-                borderRadius: '4px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                transition: 'all 0.2s',
-              }}
-            >
-              <FolderGit2 size={16} />
-              Choose From My Repositories ({repos.length || (isLoadingRepos ? '...' : 0)})
-            </button>
+              icon={<FolderGit2 size={15} />}
+              label={`My repositories (${repos.length || (isLoadingRepos ? '…' : 0)})`}
+            />
+          )}
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '1.5rem',
+              padding: '0.75rem 1rem',
+              border: '1px solid #B00020',
+              borderRadius: '4px',
+              backgroundColor: '#FFF5F5',
+              color: '#B00020',
+              fontSize: '14px',
+              textAlign: 'left',
+            }}
+          >
+            {error}
           </div>
-        ) : null}
+        )}
 
         {inputTab === 'picker' && isAuthenticated ? (
           <div style={{
@@ -243,6 +245,8 @@ export default function LandingExperience() {
               )}
             </div>
           </div>
+        ) : inputTab === 'upload' ? (
+          <UploadPanel />
         ) : (
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem' }}>
             <input
@@ -304,7 +308,8 @@ export default function LandingExperience() {
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', textAlign: 'left' }}>
               <Lock size={18} color="#000" />
               <span>
-                Want to analyze <strong>private repositories</strong> and unlock higher GitHub API rate limits?
+                Sign in to analyze <strong>private repositories</strong> from GitHub, or
+                upload a folder instead &mdash; no account needed.
               </span>
             </div>
             <button
@@ -331,5 +336,32 @@ export default function LandingExperience() {
         )}
       </motion.div>
     </div>
+  );
+}
+
+function ModeButton({ active, onClick, icon, label }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '0.5rem',
+        padding: '0.6rem 1.1rem',
+        fontSize: '14px',
+        fontWeight: 600,
+        border: '1px solid #000000',
+        backgroundColor: active ? '#000000' : '#FFFFFF',
+        color: active ? '#FFFFFF' : '#000000',
+        cursor: 'pointer',
+        borderRadius: '4px',
+        transition: 'all 0.15s',
+      }}
+    >
+      {icon}
+      {label}
+    </button>
   );
 }

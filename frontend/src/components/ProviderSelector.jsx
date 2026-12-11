@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Cpu } from 'lucide-react';
 import { apiUrl } from '../lib/api';
 
@@ -13,21 +13,30 @@ export default function ProviderSelector({ selectedModel, onSelect }) {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  // Load the catalogue once on mount. selectedModel and onSelect are read
+  // through a ref so a changing callback identity cannot refetch the list.
+  const latest = useRef({ selectedModel, onSelect });
   useEffect(() => {
-    fetch(apiUrl('/models'))
-      .then(res => res.json())
-      .then(data => {
-        if (Array.isArray(data) && data.length > 0) {
-          setModels(data);
-          // Auto-select first if current selection not in new list
-          const ids = data.map(m => m.id);
-          if (!ids.includes(selectedModel)) {
-            onSelect(data[0].id);
-          }
-        }
-      })
-      .catch(() => {/* keep presets on error */})
-      .finally(() => setLoading(false));
+    latest.current = { selectedModel, onSelect };
+  }, [selectedModel, onSelect]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(apiUrl('/models'));
+        const data = await res.json();
+        if (cancelled || !Array.isArray(data) || data.length === 0) return;
+        setModels(data);
+        const { selectedModel: current, onSelect: choose } = latest.current;
+        if (!data.some(m => m.id === current)) choose(data[0].id);
+      } catch {
+        // keep the preset list
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   const selected = models.find(m => m.id === selectedModel) || models[0];
