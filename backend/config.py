@@ -29,8 +29,10 @@ def _env_int(name: str, default: str) -> int:
 
 REPOS_DIR = BASE_DIR / "data" / "repos"
 OUTPUTS_DIR = BASE_DIR / "data" / "outputs"
+UPLOADS_DIR = BASE_DIR / "data" / "uploads"
 REPOS_DIR.mkdir(parents=True, exist_ok=True)
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 PORT = _env_int("PORT", "8000")
 DEFAULT_EXECUTION_MODE = os.getenv("EXECUTION_MODE", "autonomous")
@@ -67,6 +69,10 @@ MODEL_CONFIG = {
 }
 
 MAX_REPO_FILES = _env_int("MAX_REPO_FILES", "8000")
+# How long cloned repos and uploaded folders are kept before pruning.
+WORKSPACE_TTL_SECONDS = _env_int("WORKSPACE_TTL_HOURS", "6") * 3600
+CLONE_CACHE_TTL_SECONDS = _env_int("CLONE_CACHE_TTL_MINUTES", "30") * 60
+MAX_CONCURRENT_ANALYSES = _env_int("MAX_CONCURRENT_ANALYSES", "3")
 CLONE_TIMEOUT_SEC = _env_int("CLONE_TIMEOUT_SEC", "120")
 OPENAI_TIMEOUT_SEC = _env_int("OPENAI_TIMEOUT_SEC", "30")
 GEMINI_TIMEOUT_SEC = _env_int("GEMINI_TIMEOUT_SEC", "30")
