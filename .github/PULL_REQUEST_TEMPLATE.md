@@ -24,4 +24,3 @@ Closes #
 - [ ] Tests are added or updated for backend changes
 - [ ] Screenshots are attached for UI changes
 - [ ] Docs are updated if behaviour, configuration or endpoints changed
-- [ ] I am participating in **NSoC'26**

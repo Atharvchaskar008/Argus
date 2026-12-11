@@ -25,4 +25,4 @@ body:
     attributes:
       label: Contribution
       options:
-        - label: I would like to fix this myself (NSoC'26 contributor).
+        - label: I would like to fix this myself.

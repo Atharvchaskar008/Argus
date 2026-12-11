@@ -5,7 +5,7 @@ Thanks for helping build Argus, the open-source AI repository analyst. Whether y
 By taking part you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 **Contents:**
-[Nexus Spring of Code](#nexus-spring-of-code-nsoc26) ·
+[Claiming an issue](#claiming-an-issue) ·
 [Ways to contribute](#ways-to-contribute) ·
 [Local setup](#local-setup) ·
 [Project structure](#project-structure) ·
@@ -18,21 +18,21 @@ By taking part you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ---
 
-## Nexus Spring of Code (NSoC'26)
+## Claiming an issue
 
-Argus is a participating project in **Nexus Spring of Code 2026**. Issues that count for the program carry the `NSoC'26` label plus exactly one difficulty label:
+Every triaged issue carries exactly one difficulty label, so you can find work that matches your experience:
 
 | Label | Difficulty | What it usually means |
 |---|---|---|
-| `level1` | Beginner | One or two files: docs, lint fixes, small UI tweaks, simple tests. Great first contribution. |
-| `level2` | Intermediate | A focused feature or refactor across several files. Needs reading some existing code and adding tests. |
-| `level3` | Advanced | A new capability or architectural change touching backend and/or frontend. Share your plan in the issue before coding. |
+| `difficulty: beginner` | Beginner | One or two files: docs, lint fixes, small UI tweaks, simple tests. Great first contribution. |
+| `difficulty: intermediate` | Intermediate | A focused feature or refactor across several files. Needs reading some existing code and adding tests. |
+| `difficulty: advanced` | Advanced | A new capability or architectural change touching backend and/or frontend. Share your plan in the issue before coding. |
 
-Points for each level follow the official NSoC scoring rules. Maintainers set the level; if you think an issue is mislabelled, say so in the issue.
+Maintainers set the difficulty; if you think an issue is mislabelled, say so in the issue.
 
 ### How to pick up an issue
 
-1. **Find an issue** labelled `NSoC'26` that is not assigned to anyone ([open NSoC issues](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+label%3A%22NSoC%2726%22+no%3Aassignee)).
+1. **Find an issue** that is not assigned to anyone ([unassigned open issues](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee)).
 2. **Comment** that you want to work on it, with two or three lines on how you plan to solve it.
 3. **Wait to be assigned.** PRs for issues that are not assigned to you may be closed.
 4. **Fork, branch, code**, following the [workflow](#development-workflow) below.
@@ -42,8 +42,8 @@ Points for each level follow the official NSoC scoring rules. Maintainers set th
 
 - Hold **at most two** assigned issues at a time. Finish one before claiming another.
 - If there is **no PR or progress update within 7 days**, the issue may be reassigned.
-- Have an idea that isn't in the tracker? Open an issue with a template first. Maintainers will triage it and add a level, and then it counts.
-- PRs must be your own work and must actually address the issue. Bulk cosmetic changes, auto-generated filler or splitting one change into many PRs to farm points will be closed.
+- Have an idea that isn't in the tracker? Open an issue with a template first. Maintainers will triage it and add a difficulty label.
+- PRs must be your own work and must actually address the issue. Bulk cosmetic changes, auto-generated filler or splitting one change into many PRs will be closed.
 - Be patient with reviews and kind in discussions. Maintainers are volunteers.
 
 ---

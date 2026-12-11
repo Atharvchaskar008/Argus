@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Maintainers triage new ideas and add an NSoC level (`level1`, `level2` or `level3`) before the issue can be assigned.
+        Maintainers triage new ideas and add a difficulty label (`difficulty: beginner`, `difficulty: intermediate` or `difficulty: advanced`) before the issue can be assigned.
   - type: textarea
     id: problem
     attributes:
@@ -44,4 +44,4 @@ body:
     attributes:
       label: Contribution
       options:
-        - label: I would like to implement this myself (NSoC'26 contributor).
+        - label: I would like to implement this myself.

@@ -10,12 +10,11 @@ Paste a repository URL. Argus clones it, maps its dependencies, draws its archit
 
 [![CI](https://github.com/Atharvchaskar008/Argus/actions/workflows/ci.yml/badge.svg)](https://github.com/Atharvchaskar008/Argus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
-[![NSoC'26](https://img.shields.io/badge/NSoC%2726-participating-ff007f.svg)](CONTRIBUTING.md#nexus-spring-of-code-nsoc26)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![React 19](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)
 
-[Quick start](#quick-start) · [Deploy](#deploy) · [Contribute](CONTRIBUTING.md) · [Good first issues](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+label%3Alevel1) · [Report a bug](https://github.com/Atharvchaskar008/Argus/issues/new/choose)
+[Quick start](#quick-start) · [Deploy](#deploy) · [Contribute](CONTRIBUTING.md) · [Good first issues](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) · [Report a bug](https://github.com/Atharvchaskar008/Argus/issues/new/choose)
 
 </div>
 
@@ -176,9 +175,9 @@ docs/       API reference, agent interaction flow, LLM setup
 
 ## Contributing
 
-Argus is a **Nexus Spring of Code 2026** project and we'd love your help, whatever your experience level.
+Contributions are welcome, whatever your experience level.
 
-1. Browse issues labelled [`NSoC'26`](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+label%3A%22NSoC%2726%22). Each has a difficulty label: `level1` (beginner), `level2` (intermediate) or `level3` (advanced).
+1. Browse the [open issues](https://github.com/Atharvchaskar008/Argus/issues). Each carries a difficulty label: `difficulty: beginner`, `difficulty: intermediate` or `difficulty: advanced`.
 2. Comment to claim one and wait to be assigned.
 3. Fork, branch, code and open a PR that says `Closes #<issue>`.
 
@@ -192,8 +191,6 @@ Read the [Contributing guide](CONTRIBUTING.md) for setup, conventions and recipe
 - GitLab and Bitbucket support ([#27](https://github.com/Atharvchaskar008/Argus/issues/27))
 - Persistent session storage ([#28](https://github.com/Atharvchaskar008/Argus/issues/28)) and SARIF export for GitHub code scanning ([#23](https://github.com/Atharvchaskar008/Argus/issues/23))
 - Direct LLM providers and local models via Ollama ([#29](https://github.com/Atharvchaskar008/Argus/issues/29))
-
-See [all open NSoC'26 issues](https://github.com/Atharvchaskar008/Argus/issues?q=is%3Aissue+is%3Aopen+label%3A%22NSoC%2726%22) and pick one up!
 
 ## Maintainers
 
